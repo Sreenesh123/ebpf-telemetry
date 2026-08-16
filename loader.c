@@ -1,6 +1,9 @@
 #include <stdio.h>
 #include <unistd.h>
+
 #include "common.h"
+#include "process.skel.h"
+
 #include <bpf/libbpf.h>
 
 static int handle_event(void *ctx, void *data, size_t data_sz)
@@ -18,85 +21,37 @@ static int handle_event(void *ctx, void *data, size_t data_sz)
 
 int main()
 {
-    struct bpf_object *obj;
-    struct bpf_program *prog;
-    struct bpf_link *link;
-    struct bpf_map *map;
+    struct process_bpf *skel;
     struct ring_buffer *rb;
 
-    /*
-     * Open the eBPF object.
-     */
-    obj = bpf_object__open_file("process.bpf.o", NULL);
+    skel = process_bpf__open();
 
-    if (!obj) {
-        fprintf(stderr, "Failed to open BPF object\n");
+    if (!skel) {
+        fprintf(stderr, "Failed to open BPF skeleton\n");
         return 1;
     }
 
-    printf("BPF object opened successfully\n");
+    printf("BPF skeleton opened successfully\n");
 
-
-    /*
-     * Load the eBPF program and map into the kernel.
-     */
-    if (bpf_object__load(obj)) {
-        fprintf(stderr, "Failed to load BPF object\n");
-        bpf_object__close(obj);
+    if (process_bpf__load(skel)) {
+        fprintf(stderr, "Failed to load BPF skeleton\n");
+        process_bpf__destroy(skel);
         return 1;
     }
 
-    printf("BPF object loaded successfully\n");
+    printf("BPF skeleton loaded successfully\n");
 
-
-    /*
-     * Get our eBPF program.
-     */
-    prog = bpf_object__next_program(obj, NULL);
-
-    if (!prog) {
-        fprintf(stderr, "Failed to find BPF program\n");
-        bpf_object__close(obj);
-        return 1;
-    }
-
-
-    /*
-     * Attach the program to sched_process_exec.
-     */
-    link = bpf_program__attach_tracepoint(
-        prog,
-        "sched",
-        "sched_process_exec"
-    );
-
-    if (!link) {
-        fprintf(stderr, "Failed to attach BPF program\n");
-        bpf_object__close(obj);
+    if (process_bpf__attach(skel)) {
+        fprintf(stderr, "Failed to attach BPF programs\n");
+        process_bpf__destroy(skel);
         return 1;
     }
 
     printf("BPF program attached successfully\n");
 
 
-    /*
-     * Find the ring-buffer map.
-     */
-    map = bpf_object__find_map_by_name(obj, "events");
-
-    if (!map) {
-        fprintf(stderr, "Failed to find ring buffer map\n");
-        bpf_link__destroy(link);
-        bpf_object__close(obj);
-        return 1;
-    }
-
-
-    /*
-     * Create a userspace ring-buffer consumer.
-     */
     rb = ring_buffer__new(
-        bpf_map__fd(map),
+        bpf_map__fd(skel->maps.events),
         handle_event,
         NULL,
         NULL
@@ -104,8 +59,7 @@ int main()
 
     if (!rb) {
         fprintf(stderr, "Failed to create ring buffer\n");
-        bpf_link__destroy(link);
-        bpf_object__close(obj);
+        process_bpf__destroy(skel);
         return 1;
     }
 
@@ -113,9 +67,7 @@ int main()
     printf("Waiting for events...\n");
 
 
-    /*
-     * Continuously poll the ring buffer.
-     */
+
     while (1) {
         int err = ring_buffer__poll(rb, 100);
 
@@ -125,13 +77,8 @@ int main()
         }
     }
 
-
-    /*
-     * Cleanup.
-     */
     ring_buffer__free(rb);
-    bpf_link__destroy(link);
-    bpf_object__close(obj);
+    process_bpf__destroy(skel);
 
     return 0;
 }
