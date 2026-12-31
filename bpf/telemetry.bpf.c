@@ -212,7 +212,7 @@ int handle_exit(struct trace_event_raw_sched_process_template *ctx)
     event->type = EVENT_EXIT;
     event->filename[0] = '\0';
 
-    bpf_probe_read_kernel_str(event->comm, sizeof(event->comm), ctx->comm);
+    bpf_get_current_comm(&event->comm, sizeof(event->comm));
 
     bpf_ringbuf_submit(event, 0);
     return 0;
