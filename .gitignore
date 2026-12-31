@@ -1,3 +1,9 @@
 *.o
+*.skel.h
+vmlinux.h
+ebpf-telemetry
+test_metrics
+bench/workload
 loader
-
+build/
+.DS_Store
